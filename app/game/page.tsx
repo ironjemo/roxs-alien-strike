@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
 
 type Player = {
   x: number;
@@ -11,6 +12,18 @@ type Player = {
   width: number;
   height: number;
   grounded: boolean;
+  facingRight: boolean;
+};
+
+type Projectile = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  width: number;
+  height: number;
+  active: boolean;
+  createdAt: number;
 };
 
 const WIDTH = 960;
@@ -47,12 +60,18 @@ export default function GamePage() {
       width: 42,
       height: 68,
       grounded: true,
+      facingRight: true,
     };
 
     let cameraX = 0;
     let animationId = 0;
     let previousTime = 0;
     let running = true;
+    let projectiles: Projectile[] = [];
+    let lastShotTime = 0;
+    const FIRE_RATE = 200;
+    const AMMO_START = 30;
+    let ammo = AMMO_START;
 
     const keyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
@@ -62,6 +81,10 @@ export default function GamePage() {
       }
 
       keys.add(key);
+
+      if (key === "j" || key === "k") {
+        event.preventDefault();
+      }
     };
 
     const keyUp = (event: KeyboardEvent) => {
@@ -190,6 +213,8 @@ export default function GamePage() {
 
       drawPlayer();
 
+      drawProjectiles();
+
       ctx.restore();
     };
 
@@ -264,10 +289,34 @@ export default function GamePage() {
       ctx.fillRect(x + 57, y + 35, 8, 3);
     };
 
+    const drawProjectiles = () => {
+      projectiles.forEach((proj) => {
+        if (!proj.active) return;
+
+        // Efecto de estela
+        ctx.fillStyle = "rgba(66, 234, 255, 0.2)";
+        ctx.fillRect(proj.x - proj.vx * 0.01, proj.y, proj.width + 8, proj.height);
+
+        // Cuerpo del proyectil (plasma)
+        const glow = ctx.createLinearGradient(proj.x, proj.y, proj.x + proj.width, proj.y);
+        glow.addColorStop(0, "#42eaff");
+        glow.addColorStop(0.5, "#eaffff");
+        glow.addColorStop(1, "#42eaff");
+
+        ctx.fillStyle = glow;
+        ctx.fillRect(proj.x, proj.y, proj.width, proj.height);
+
+        // Brillo central
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(proj.x + 3, proj.y + 1, 4, 2);
+      });
+    };
+
     const update = (delta: number) => {
       const speed = 250;
       const gravity = 1500;
       const jumpForce = 570;
+      const projectileSpeed = 320;
 
       const previousBottom = player.y + player.height;
 
@@ -275,10 +324,12 @@ export default function GamePage() {
 
       if (keys.has("arrowright") || keys.has("d")) {
         player.vx = speed;
+        player.facingRight = true;
       }
 
       if (keys.has("arrowleft") || keys.has("a")) {
         player.vx = -speed;
+        player.facingRight = false;
       }
 
       player.x += player.vx * delta;
@@ -327,6 +378,41 @@ export default function GamePage() {
         0,
         Math.min(WORLD_WIDTH - WIDTH, player.x - WIDTH * 0.35)
       );
+
+      // Disparo
+      const currentTime = Date.now();
+      const isShooting = keys.has("j") || keys.has("k");
+      const canShoot = currentTime - lastShotTime >= FIRE_RATE;
+
+      if (isShooting && canShoot && ammo > 0) {
+        const dir = player.facingRight ? 1 : -1;
+        const startX = player.facingRight ? player.x + player.width + 5 : player.x - 12;
+        const startY = player.y + 37;
+
+        projectiles.push({
+          x: startX,
+          y: startY,
+          vx: dir * projectileSpeed,
+          vy: 0,
+          width: 12,
+          height: 4,
+          active: true,
+          createdAt: currentTime,
+        });
+
+        lastShotTime = currentTime;
+        ammo--;
+      }
+
+      // Actualizar proyectiles
+      projectiles.forEach((proj) => {
+        proj.x += proj.vx * delta;
+      });
+
+      // Limpiar proyectiles fuera de límites
+      projectiles = projectiles.filter(
+        (proj) => proj.x > -50 && proj.x < WORLD_WIDTH + 50
+      );
     };
 
     const drawHud = () => {
@@ -354,6 +440,15 @@ export default function GamePage() {
         Math.min(140, (player.x / WORLD_WIDTH) * 140),
         5
       );
+
+      // Munición
+      ctx.fillStyle = "#ff713e";
+      ctx.font = "bold 14px Arial";
+      ctx.fillText(`MUNICIÓN: ${ammo} / ${AMMO_START}`, 32, HEIGHT - 24);
+
+      ctx.fillStyle = "#d6edf4";
+      ctx.font = "12px Arial";
+      ctx.fillText("RIFLE PLASMA MK-I", 32, HEIGHT - 10);
     };
 
     const frame = (time: number) => {
@@ -397,6 +492,16 @@ export default function GamePage() {
     );
   };
 
+  const handleShootPress = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    press("j");
+  };
+
+  const handleShootRelease = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    release("j");
+  };
+
   return (
     <main
       style={{
@@ -431,7 +536,7 @@ export default function GamePage() {
             </small>
           </div>
 
-          <a
+          <Link
             href="/"
             style={{
               color: "#48e9fa",
@@ -440,7 +545,7 @@ export default function GamePage() {
             }}
           >
             ← VOLVER AL MENÚ
-          </a>
+          </Link>
         </div>
 
         <div
@@ -476,6 +581,7 @@ export default function GamePage() {
         >
           <span>PC: A / D o ← / → para moverte</span>
           <span>ESPACIO o W para saltar</span>
+          <span>J o K para disparar</span>
         </div>
 
         <div
@@ -514,6 +620,24 @@ export default function GamePage() {
               {control.label}
             </button>
           ))}
+          <button
+            onPointerDown={handleShootPress}
+            onPointerUp={handleShootRelease}
+            onPointerLeave={handleShootRelease}
+            onPointerCancel={handleShootRelease}
+            style={{
+              minWidth: "96px",
+              padding: "14px 20px",
+              background: "#1a2f40",
+              border: "1px solid #ff713e",
+              color: "#ff9a6e",
+              fontWeight: 800,
+              cursor: "pointer",
+              touchAction: "none",
+            }}
+          >
+            DISPARAR
+          </button>
         </div>
 
         <p
